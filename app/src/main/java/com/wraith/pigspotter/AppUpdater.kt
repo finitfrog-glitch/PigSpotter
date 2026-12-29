@@ -13,11 +13,13 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class ReleaseInfo(
     val version: String,
     val apkUrl: String,
-    val assetName: String
+    val assetName: String,
+    val sha256: String? = null
 )
 
 sealed interface UpdateCheckResult {
@@ -45,6 +47,17 @@ object AppUpdater {
                     return@withContext UpdateCheckResult.UpToDate
                 }
 
+                // If the exact APK from this GitHub release is already installed
+                // (e.g. tag_name was bumped on GitHub without bumping versionName in Gradle),
+                // treat it as up to date and avoid re-downloading or re-prompting.
+                val installedSha256 = installedApkSha256(context)
+                if (installedSha256 != null &&
+                    release.sha256 != null &&
+                    installedSha256.equals(release.sha256, ignoreCase = true)
+                ) {
+                    return@withContext UpdateCheckResult.UpToDate
+                }
+
                 val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 val targetApk = File(updatesDir, "pigspotter-update.apk")
                 val tempApk = File(updatesDir, "pigspotter-update.apk.tmp")
@@ -52,6 +65,15 @@ object AppUpdater {
                 if (!downloadFile(release.apkUrl, tempApk)) {
                     tempApk.delete()
                     return@withContext UpdateCheckResult.Failed
+                }
+
+                val downloadedSha256 = sha256Hex(tempApk)
+                if (installedSha256 != null &&
+                    downloadedSha256 != null &&
+                    installedSha256.equals(downloadedSha256, ignoreCase = true)
+                ) {
+                    tempApk.delete()
+                    return@withContext UpdateCheckResult.UpToDate
                 }
 
                 if (targetApk.exists()) targetApk.delete()
@@ -65,6 +87,23 @@ object AppUpdater {
                 UpdateCheckResult.Failed
             }
         }
+
+    fun currentVersionName(context: Context): String? {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            info.versionName
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun canInstallPackages(context: Context): Boolean {
         return context.packageManager.canRequestPackageInstalls()
@@ -105,10 +144,17 @@ object AppUpdater {
             val name = asset.optString("name").trim()
             val url = asset.optString("browser_download_url").trim()
             if (name.endsWith(".apk", ignoreCase = true) && url.isNotEmpty()) {
+                val digest = asset.optString("digest").trim()
+                val sha256 = if (digest.startsWith("sha256:", ignoreCase = true)) {
+                    digest.substringAfter(':').trim().lowercase().ifEmpty { null }
+                } else {
+                    null
+                }
                 return ReleaseInfo(
                     version = tagName,
                     apkUrl = url,
-                    assetName = name
+                    assetName = name,
+                    sha256 = sha256
                 )
             }
         }
@@ -138,23 +184,31 @@ object AppUpdater {
             .substringBefore('+')
             .trim()
         if (cleaned.isEmpty()) return emptyList()
-        return cleaned.split('.').map { segment ->
-            segment.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+        val parts = cleaned.split('.').map { segment ->
+            segment.takeWhile { it.isDigit() }.toIntOrNull()
         }
+        if (parts.all { it == null }) return emptyList()
+        return parts.map { it ?: 0 }
     }
 
-    private fun currentVersionName(context: Context): String? {
+    private fun installedApkSha256(context: Context): String? {
+        val sourceDir = context.applicationInfo?.sourceDir ?: return null
+        return sha256Hex(File(sourceDir))
+    }
+
+    internal fun sha256Hex(file: File): String? {
         return try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
+            if (!file.exists() || !file.isFile) return null
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024)
+            file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
             }
-            info.versionName
+            digest.digest().joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {
             null
         }

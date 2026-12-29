@@ -656,8 +656,11 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace
                             )
+                            val appVersion = remember(context) {
+                                AppUpdater.currentVersionName(context) ?: "2.5.2"
+                            }
                             Text(
-                                text = "v2.4.1",
+                                text = "v$appVersion",
                                 color = DIM,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace
