@@ -73,6 +73,53 @@ fun DisplaySettingsCard(
 }
 
 @Composable
+fun KillSwitchSettingsCard(
+    target: KillSwitchTarget,
+    onSelectTarget: (KillSwitchTarget) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, CRIMSON)
+            .background(CARD_BG)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = "> KILL_SWITCH",
+            color = CRIMSON_BRIGHT,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            text = when (target) {
+                KillSwitchTarget.NONE -> "Instantly closes PigSpotter"
+                KillSwitchTarget.GOOGLE_MAPS -> "Closes PigSpotter & opens Google Maps"
+                KillSwitchTarget.MAPQUEST -> "Closes PigSpotter & opens MapQuest"
+            },
+            color = DIM,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            KillSwitchTarget.entries.forEach { option ->
+                RuleChoiceButton(
+                    label = option.label,
+                    selected = target == option,
+                    accent = CRIMSON_BRIGHT,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectTarget(option) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun WigleConfigCard(
     credentials: WigleCredentials,
     syncStatus: WigleSyncStatus,

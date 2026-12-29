@@ -476,6 +476,12 @@ class MainActivity : ComponentActivity() {
                 applyOledBlackTheme(settingsPrefs.getBoolean("oled_black", false))
             }
 
+            var killSwitchTarget by remember {
+                mutableStateOf(
+                    KillSwitchTarget.fromPref(settingsPrefs.getString(KillSwitchTarget.PREF_KEY, null))
+                )
+            }
+
             var activeTab by remember { mutableStateOf(MainTab.RADAR) }
             var signalFilter by remember { mutableStateOf(SignalFilter.ALL) }
             var rules by remember { mutableStateOf(ruleRepo.loadRules()) }
@@ -955,6 +961,43 @@ class MainActivity : ComponentActivity() {
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
+                                Button(
+                                    onClick = {
+                                        executeKillSwitch(
+                                            activity = this@MainActivity,
+                                            target = killSwitchTarget,
+                                            onCleanup = {
+                                                soundPlayer.release()
+                                                scanner.stop()
+                                                compass.stop()
+                                                wigleClient.stopLocationUpdates()
+                                            }
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(2.dp),
+                                    border = BorderStroke(1.dp, CRIMSON_BRIGHT),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CRIMSON.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Text(
+                                        text = if (killSwitchTarget == KillSwitchTarget.NONE) {
+                                            "KILL SWITCH"
+                                        } else {
+                                            "KILL SWITCH -> ${killSwitchTarget.label}"
+                                        },
+                                        color = CRIMSON_BRIGHT,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
                                 // Glanceable Priority & Strongest Nearby summary
                                 Column(
                                     modifier = Modifier
@@ -1120,6 +1163,18 @@ class MainActivity : ComponentActivity() {
                                     onToggleOledBlack = { enabled ->
                                         applyOledBlackTheme(enabled)
                                         settingsPrefs.edit().putBoolean("oled_black", enabled).apply()
+                                    }
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                KillSwitchSettingsCard(
+                                    target = killSwitchTarget,
+                                    onSelectTarget = { selected ->
+                                        killSwitchTarget = selected
+                                        settingsPrefs.edit()
+                                            .putString(KillSwitchTarget.PREF_KEY, selected.prefValue)
+                                            .apply()
                                     }
                                 )
 
