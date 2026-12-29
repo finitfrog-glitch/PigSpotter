@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -310,8 +312,12 @@ class WigleClient(
     )
         private set
 
+    var liveCoordinates by mutableStateOf<Pair<Double, Double>?>(null)
+        private set
+
     private var hitsById: Map<String, WigleHit> = emptyMap()
     private var pulledAreas: List<WiglePulledArea> = emptyList()
+    private var locationListener: LocationListener? = null
 
     companion object {
         private const val AREA_CACHE_RADIUS_METERS = 600.0
@@ -436,6 +442,51 @@ class WigleClient(
     fun lookupById(id: String): WigleHit? = hitsById[id.uppercase()]
 
     @SuppressLint("MissingPermission")
+    fun startLocationUpdates() {
+        val hasFine = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
+
+        val lm = locationManager ?: return
+        if (liveCoordinates == null) {
+            liveCoordinates = getCurrentCoordinates()
+        }
+        if (locationListener != null) return
+
+        val listener = LocationListener { loc ->
+            liveCoordinates = loc.latitude to loc.longitude
+        }
+        locationListener = listener
+
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        for (provider in providers) {
+            if (runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)) {
+                runCatching {
+                    lm.requestLocationUpdates(
+                        provider,
+                        1500L,
+                        1.0f,
+                        listener,
+                        Looper.getMainLooper()
+                    )
+                }
+            }
+        }
+    }
+
+    fun stopLocationUpdates() {
+        val listener = locationListener ?: return
+        runCatching { locationManager?.removeUpdates(listener) }
+        locationListener = null
+    }
+
+    @SuppressLint("MissingPermission")
     fun getCurrentCoordinates(): Pair<Double, Double>? {
         val hasFine = ContextCompat.checkSelfPermission(
             appContext,
@@ -460,7 +511,11 @@ class WigleClient(
                 best = loc
             }
         }
-        return best?.let { it.latitude to it.longitude }
+        val coords = best?.let { it.latitude to it.longitude }
+        if (coords != null && liveCoordinates == null) {
+            liveCoordinates = coords
+        }
+        return liveCoordinates ?: coords
     }
 
     suspend fun testAuth() {

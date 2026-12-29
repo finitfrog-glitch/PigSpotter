@@ -532,4 +532,45 @@ class SignalAndRadarTest {
         assertEquals(prefixes.size, res.triggeredAlerts.size)
         assertEquals(false, res.visible.last().isAlert)
     }
+
+    @Test
+    fun rssiDirectionEstimator_estimatesBearingFromMovementAndPeak() {
+        val estimator = RssiDirectionEstimator()
+        val id = "AA:BB:CC:DD:EE:01"
+        val baseLat = 37.7749
+        val baseLon = -122.4194
+        // ~10 meters per 0.00011 deg longitude at 37.77N, ~11.1m per 0.0001 deg latitude
+
+        // Stationary samples should not produce a fake bearing
+        estimator.recordSample(id, baseLat, baseLon, -70, 1000L)
+        estimator.recordSample(id, baseLat + 0.000005, baseLon, -68, 2000L)
+        assertEquals(null, estimator.estimateBearingDeg(id, baseLat, baseLon, 2000L))
+
+        // Walking East with increasing RSSI -> bearing should point East (~90 deg)
+        estimator.recordSample(id, baseLat, baseLon + 0.00010, -64, 3000L)
+        estimator.recordSample(id, baseLat, baseLon + 0.00020, -56, 4000L)
+        val eastBearing = estimator.estimateBearingDeg(id, baseLat, baseLon + 0.00020, 4000L)
+        assertTrue(eastBearing != null && eastBearing in 75.0..105.0)
+
+        // Walking past the peak further East (RSSI drops) -> bearing should point back West (~270 deg)
+        estimator.recordSample(id, baseLat, baseLon + 0.00035, -66, 5000L)
+        val backWestBearing = estimator.estimateBearingDeg(id, baseLat, baseLon + 0.00035, 5000L)
+        assertTrue(backWestBearing != null && backWestBearing in 255.0..285.0)
+    }
+
+    @Test
+    fun rssiDirectionEstimator_resolves2dCornerWalk() {
+        val estimator = RssiDirectionEstimator()
+        val id = "11:22:33:44:55:66"
+        val baseLat = 37.7749
+        val baseLon = -122.4194
+
+        // Transmitter is roughly NE of origin: walking East increases RSSI, walking North increases RSSI more
+        estimator.recordSample(id, baseLat, baseLon, -80, 1000L)
+        estimator.recordSample(id, baseLat, baseLon + 0.00015, -72, 2000L)
+        estimator.recordSample(id, baseLat + 0.00015, baseLon + 0.00015, -60, 3000L)
+
+        val neBearing = estimator.estimateBearingDeg(id, baseLat + 0.00015, baseLon + 0.00015, 3000L)
+        assertTrue(neBearing != null && neBearing in 15.0..75.0)
+    }
 }

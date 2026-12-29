@@ -69,7 +69,8 @@ private fun computePlottedDots(
     blePoints: List<BleDevice>,
     wiglePoints: List<Triple<WigleHit, Double, Double>>,
     watchRules: List<String>,
-    headingDeg: Float
+    headingDeg: Float,
+    estimatedBearings: Map<String, Double> = emptyMap()
 ): List<PlottedDot> {
     if (width <= 0f || height <= 0f) return emptyList()
     val cx = width / 2f
@@ -103,7 +104,8 @@ private fun computePlottedDots(
 
     blePoints.forEach { device ->
         val dist = RadarMath.rssiToRadiusFraction(device.rssi)
-        val worldDeg = RadarMath.stableWorldBearingDeg(device.id)
+        val worldDeg = estimatedBearings[device.id.uppercase()]
+            ?: RadarMath.stableWorldBearingDeg(device.id)
         val angle = RadarMath.relativeCanvasAngleRadians(worldDeg, headingDeg)
         val px = cx + maxR * dist * cos(angle).toFloat()
         val py = cy + maxR * dist * sin(angle).toFloat()
@@ -129,7 +131,8 @@ private fun computePlottedDots(
     wifiPoints.forEach { network ->
         val isWatched = network.isAlert || SignalClassifier.isWatched(network.ssid, watchRules)
         val dist = RadarMath.rssiToRadiusFraction(network.rssi)
-        val worldDeg = RadarMath.stableWorldBearingDeg(network.bssid)
+        val worldDeg = estimatedBearings[network.bssid.uppercase()]
+            ?: RadarMath.stableWorldBearingDeg(network.bssid)
         val angle = RadarMath.relativeCanvasAngleRadians(worldDeg, headingDeg)
         val px = cx + maxR * dist * cos(angle).toFloat()
         val py = cy + maxR * dist * sin(angle).toFloat()
@@ -165,6 +168,7 @@ fun Radar(
     headingDeg: Float = 0f,
     isCompassAvailable: Boolean = true,
     wiglePoints: List<WigleHit> = emptyList(),
+    estimatedBearings: Map<String, Double> = emptyMap(),
     userLat: Double? = null,
     userLon: Double? = null,
     selectedKey: String? = null,
@@ -205,6 +209,7 @@ fun Radar(
     val currentBle by rememberUpdatedState(blePoints)
     val currentWigle by rememberUpdatedState(plottedWigle)
     val currentHeading by rememberUpdatedState(headingDeg)
+    val currentEstimatedBearings by rememberUpdatedState(estimatedBearings)
     val currentSelectedKey by rememberUpdatedState(selectedKey)
     val currentOnSweepPassAlert by rememberUpdatedState(onSweepPassAlert)
 
@@ -221,7 +226,8 @@ fun Radar(
                 blePoints = currentBle.filter { it.isAlert },
                 wiglePoints = emptyList(),
                 watchRules = watchRules,
-                headingDeg = currentHeading
+                headingDeg = currentHeading,
+                estimatedBearings = currentEstimatedBearings
             )
             alertDots.forEach { dot ->
                 val dotDeg = ((Math.toDegrees(dot.angleRad) % 360.0).toFloat() + 360f) % 360f
@@ -282,7 +288,8 @@ fun Radar(
                             blePoints = currentBle,
                             wiglePoints = currentWigle,
                             watchRules = watchRules,
-                            headingDeg = currentHeading
+                            headingDeg = currentHeading,
+                            estimatedBearings = currentEstimatedBearings
                         )
                         val nearest = dots
                             .map { dot -> dot to hypot(dot.x - tapOffset.x, dot.y - tapOffset.y) }
@@ -391,7 +398,8 @@ fun Radar(
                 blePoints = blePoints,
                 wiglePoints = plottedWigle,
                 watchRules = watchRules,
-                headingDeg = headingDeg
+                headingDeg = headingDeg,
+                estimatedBearings = estimatedBearings
             )
             val hasIsolation = selectedKey != null && dots.any { it.target.key == selectedKey }
 

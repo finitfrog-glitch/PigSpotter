@@ -465,6 +465,7 @@ class MainActivity : ComponentActivity() {
             val scanner = remember { SignalScanner(context, database) }
             val wigleClient = remember { WigleClient(context, database) }
             val compass = remember { CompassTracker(context) }
+            val directionEstimator = remember { RssiDirectionEstimator() }
             val ruleRepo = remember { RuleRepository(context) }
             val soundPlayer = remember { SoundAlertPlayer(context) }
             val settingsPrefs = remember {
@@ -554,10 +555,12 @@ class MainActivity : ComponentActivity() {
                         Lifecycle.Event.ON_START -> {
                             scanner.start(bleEnabled = scanning)
                             compass.start()
+                            wigleClient.startLocationUpdates()
                         }
                         Lifecycle.Event.ON_STOP -> {
                             scanner.stop()
                             compass.stop()
+                            wigleClient.stopLocationUpdates()
                         }
                         else -> Unit
                     }
@@ -567,6 +570,7 @@ class MainActivity : ComponentActivity() {
                     lifecycleOwner.lifecycle.removeObserver(observer)
                     scanner.stop()
                     compass.stop()
+                    wigleClient.stopLocationUpdates()
                     soundPlayer.release()
                 }
             }
@@ -783,8 +787,32 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                val coords = remember(nowMs, wigleHits) {
+                                val coords = wigleClient.liveCoordinates ?: remember(nowMs, wigleHits) {
                                     wigleClient.getCurrentCoordinates()
+                                }
+                                LaunchedEffect(coords) {
+                                    coords?.let { (lat, lon) ->
+                                        compass.updateDeclination(lat, lon)
+                                    }
+                                }
+                                var estimatedBearings by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+                                LaunchedEffect(wifiNetworks, bleDevices, coords) {
+                                    val (lat, lon) = coords ?: return@LaunchedEffect
+                                    val now = System.currentTimeMillis()
+                                    val updated = HashMap<String, Double>()
+                                    wifiNetworks.forEach { net ->
+                                        directionEstimator.recordSample(net.bssid, lat, lon, net.rssi, now)
+                                        directionEstimator.estimateBearingDeg(net.bssid, lat, lon, now)?.let {
+                                            updated[net.bssid.uppercase()] = it
+                                        }
+                                    }
+                                    bleDevices.forEach { dev ->
+                                        directionEstimator.recordSample(dev.id, lat, lon, dev.rssi, now)
+                                        directionEstimator.estimateBearingDeg(dev.id, lat, lon, now)?.let {
+                                            updated[dev.id.uppercase()] = it
+                                        }
+                                    }
+                                    estimatedBearings = updated
                                 }
                                 // Clear isolation if the isolated device disappeared after 5s timeout
                                 val visibleKeys = remember(wifiNetworks, bleDevices, wigleHits) {
@@ -811,6 +839,7 @@ class MainActivity : ComponentActivity() {
                                     headingDeg = compass.headingDeg,
                                     isCompassAvailable = compass.isCompassAvailable,
                                     wiglePoints = wigleHits,
+                                    estimatedBearings = estimatedBearings,
                                     userLat = coords?.first,
                                     userLon = coords?.second,
                                     selectedKey = selectedTarget?.key,
